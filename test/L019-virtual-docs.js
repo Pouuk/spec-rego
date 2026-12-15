@@ -101,3 +101,39 @@ test('number keys of ref heads range as numbers', () => {
     query: 'data.test.a[x] = v',
   }), '[[[true],{"v":{"b":"x"},"x":1}],[[true],{"v":{"b":"y"},"x":2}]]');
 });
+
+test('base entries range first, then the children the base does not hold', () => {
+  assert.equal(run({
+    modules: ['package test\nm := 1\nb := 2'],
+    query: 'x := [k | data.test[k] = _]',
+    data: '{"test":{"a":1,"z":2}}',
+  }), '[[[true],{"x":["a","z","b","m"]}]]');
+});
+
+test('a variable over an object rule with children ranges both, with more ref behind it', () => {
+  assert.equal(run({
+    modules: ['package test\np[k] := 1 if { k := "a" }\np.q := 2\np.r.s := 3'],
+    query: 'data.test.p[x][y] = v',
+  }), '[[[true],{"v":3,"x":"r","y":"s"}]]');
+});
+
+test('a pattern segment matches ref-head keys, leaving a conflicting sibling alone', () => {
+  assert.equal(run({
+    modules: ['package test\na[[1, 2]].b := "x"\na[[3, 4]].b := 1\na[[3, 4]].b := 2'],
+    query: 'data.test.a[[x, 2]] = v',
+  }), '[[[true],{"v":{"b":"x"},"x":1}]]');
+});
+
+test('a pattern segment over an object rule computes only the matched key', () => {
+  assert.equal(run({
+    modules: ['package test\np[[1, 2]] := "x"\np[[3, 4]] := 1\np[[3, 4]] := 2'],
+    query: 'data.test.p[[x, 2]] = v',
+  }), '[[[true],{"v":"x","x":1}]]');
+});
+
+test('a composite segment into a package is the undefined-ref error', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1'],
+    query: 'data.test[[x]] = v',
+  }), 'rego_type_error: undefined ref: data.test[[x]]');
+});
