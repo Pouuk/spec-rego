@@ -1,0 +1,103 @@
+// L019-virtual-docs: a package as an object, variables in refs over the rule tree, dynamic dispatch. Expected
+// outcomes are OPA v1.23.0's; a row is written as [its expressions' values, its bindings], an error as its code
+// and message (a parse error as its code alone).
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { rego } from '../src/index.js';
+
+const rowsOf = (arg) => JSON.parse(rego(arg)).map((row) => [row.expressions.map((e) => e.value), row.bindings ?? {}]);
+const failure = (err) => (err.code === 'rego_parse_error' ? err.code : `${err.code}: ${err.message}`);
+const run = (arg) => {
+  try {
+    return JSON.stringify(rowsOf(arg));
+  } catch (err) {
+    return failure(err);
+  }
+};
+
+test('a variable ranges over sub-packages', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1', 'package test.b\nq := 2'],
+    query: 'data.test[x] = v',
+  }), '[[[true],{"v":{"p":1},"x":"a"}],[[true],{"v":{"q":2},"x":"b"}]]');
+});
+
+test('a variable at the root ranges over packages', () => {
+  assert.equal(run({
+    modules: ['package test\np := 1', 'package other\nq := 2'],
+    query: 'data[x] = v',
+  }), '[[[true],{"v":{"p":1},"x":"test"}],[[true],{"v":{"q":2},"x":"other"}]]');
+});
+
+test('a variable then a ground segment dispatches into each package', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1', 'package test.b\np := 2', 'package test.c\nq := 3'],
+    query: 'data.test[x].p = v',
+  }), '[[[true],{"v":1,"x":"a"}],[[true],{"v":2,"x":"b"}]]');
+});
+
+test('variables at several levels', () => {
+  assert.equal(run({
+    modules: ['package a.b\np := 1\nq := 2', 'package a.c\np := 3'],
+    query: 'data.a[x][y] = v',
+  }), '[[[true],{"v":1,"x":"b","y":"p"}],[[true],{"v":2,"x":"b","y":"q"}],[[true],{"v":3,"x":"c","y":"p"}]]');
+});
+
+test('iteration is in key order, rules and sub-packages together', () => {
+  assert.equal(run({
+    modules: ['package test\nz := 1', 'package test.a\np := 2', 'package test\nm := 3'],
+    query: 'x := [k | data.test[k] = _]',
+  }), '[[[true],{"x":["a","m","z"]}]]');
+});
+
+test('an undefined rule and a function are left out of the iteration', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1 if { false }', 'package test.b\nf(x) := x', 'package test\nq := 2'],
+    query: 'data.test[x] = v',
+  }), '[[[true],{"v":2,"x":"q"}],[[true],{"v":{},"x":"a"}],[[true],{"v":{},"x":"b"}]]');
+});
+
+test('a base document under the package joins the iteration', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1'],
+    query: 'data.test[x] = v',
+    data: '{"test":{"b":{"q":2}}}',
+  }), '[[[true],{"v":{"p":1},"x":"a"}],[[true],{"v":{"q":2},"x":"b"}]]');
+});
+
+test('a sub-package merges over the base document at its key', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1'],
+    query: 'data.test[x] = v',
+    data: '{"test":{"a":{"z":9}}}',
+  }), '[[[true],{"v":{"p":1,"z":9},"x":"a"}]]');
+});
+
+test('an object rule and its children range together', () => {
+  assert.equal(run({
+    modules: ['package test\np[k] := 1 if { k := "a" }\np.q := 2'],
+    query: 'data.test.p[x] = v',
+  }), '[[[true],{"v":1,"x":"a"}],[[true],{"v":2,"x":"q"}]]');
+});
+
+test('a conflict in a sibling package is the conflict error', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1', 'package test.b\np := 1\np := 2'],
+    query: 'data.test[x].p = 1',
+  }), 'eval_conflict_error: rule data.test.b.p produced conflicting values:\n  1 at module-1.rego:2\n  2 at module-1.rego:3');
+});
+
+test('a variable over an empty package tree is undefined', () => {
+  assert.equal(run({
+    modules: ['package test\np := 1'],
+    query: 'data.nope[x] = v',
+  }), '[]');
+});
+
+test('number keys of ref heads range as numbers', () => {
+  assert.equal(run({
+    modules: ['package test\na[1].b := "x"\na[2].b := "y"'],
+    query: 'data.test.a[x] = v',
+  }), '[[[true],{"v":{"b":"x"},"x":1}],[[true],{"v":{"b":"y"},"x":2}]]');
+});
