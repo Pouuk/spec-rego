@@ -19,3 +19,10 @@ matched branch alone, so a conflicting or failing sibling is never evaluated. Tw
 beside the walk: a variable ranging over a document that is part rule, part sub-tree (`data.test.p[x][y]` over
 `p[k] := 1` beside `p.r.s := 3`) is OPA's, though the type stage refuses it, and a composite or call segment into
 a package (`data.test[[x]]`) is OPA's undefined-ref error, a package's keys being strings.
+
+A ref whose segments are all ground or bound is walked the same way, so a package's extent merges the base
+document at every level, not only at the path the ref stops at; an empty package over a non-object base
+document leaves the base standing. The base conflicts the modules stage leaves are refused here too: a
+function whose path the base document holds, and any rule under a base value that is no object, an array
+included, are OPA's conflicting-rule error. An array pattern ranges array keys alone and an object pattern
+object keys alone, matched before any child's document is computed.

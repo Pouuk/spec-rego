@@ -137,3 +137,42 @@ test('a composite segment into a package is the undefined-ref error', () => {
     query: 'data.test[[x]] = v',
   }), 'rego_type_error: undefined ref: data.test[[x]]');
 });
+
+test('a ground extent merges the base document at every level', () => {
+  assert.equal(run({
+    modules: ['package test.a\np := 1'],
+    query: 'data.test = x',
+    data: '{"test":{"a":{"q":9},"b":2}}',
+  }), '[[[true],{"x":{"a":{"p":1,"q":9},"b":2}}]]');
+});
+
+test('an empty package over a non-object base document leaves the base standing', () => {
+  assert.equal(run({
+    modules: ['package test.a\n'],
+    query: 'data.test = x',
+    data: '{"test":5}',
+  }), '[[[true],{"x":5}]]');
+});
+
+test('a function whose path the base document holds is the conflicting-rule error', () => {
+  assert.equal(run({
+    modules: ['package test\nf(x) := x\nq := 2'],
+    query: 'data.test = x',
+    data: '{"test":{"f":9}}',
+  }), 'rego_compile_error: conflicting rule for data path test/f found');
+});
+
+test('a rule under an array base document is the conflicting-rule error', () => {
+  assert.equal(run({
+    modules: ['package test\np := 1'],
+    query: 'data.test = x',
+    data: '{"test":[1,2]}',
+  }), 'rego_compile_error: conflicting rule for data path test/p found');
+});
+
+test('an array pattern over string keys matches nothing and evaluates no child', () => {
+  assert.equal(run({
+    modules: ['package test\np.a := 1\np.a := 2'],
+    query: 'data.test.p[[x]] = v',
+  }), '[]');
+});

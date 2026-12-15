@@ -29,6 +29,12 @@ export function extent(node, ctx) {
   return objectOf(pairs);
 }
 
+// Whether a virtual document holds nothing but empty objects: an empty package's extent, which over a
+// non-object base document leaves the base standing (the package defines no rule the base could conflict with).
+function emptyExtent(virtual) {
+  return isObject(virtual) && virtual.entries().every(([, value]) => emptyExtent(value));
+}
+
 // The base value `base` with the virtual document `virtual` over it: objects merge key by key, and anywhere else
 // the virtual document stands, unless it is an empty object, which leaves the base as it was.
 export function overlay(base, virtual) {
@@ -38,6 +44,7 @@ export function overlay(base, virtual) {
     for (const [key, value] of virtual.entries()) pairs.push([key, overlay(base.get(key), value)]);
     return objectOf(pairs);
   }
+  if (base !== undefined && !isObject(base) && emptyExtent(virtual)) return base;
   return virtual;
 }
 
